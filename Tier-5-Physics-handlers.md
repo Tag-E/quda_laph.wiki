@@ -33,7 +33,7 @@ Each module (a header and its implementation, if it has one) has a page of its o
 The handlers do the work of the tasks of [tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver):
 each is built from the [Info classes](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata) of a task, calls
 QUDA for the computations on the GPU, and reads and writes its results through the
-[data handlers](https://github.com/Tag-E/quda_laph/wiki/data_io_handler) of tier 3.
+HDF5 modules of [tier 3](https://github.com/Tag-E/quda_laph/wiki/Tier-3-IO-infrastructure).
 
 ```text
 gauge file --read_gauge_field--> GaugeConfigurationHandler --> HostGlobal: gauge field --> GPU (loadGaugeQuda)
@@ -89,9 +89,9 @@ The GPU contraction of this fork calls cuBLAS and the CUDA runtime directly
 
 | File | Written by | Read by |
 | --- | --- | --- |
-| smeared gauge field | gluon_smearing_handler (`<SmearedGaugeFileName>`) | gluon_smearing_handler |
-| LapH eigenvectors, `<stub>_level.<k>` | quark_smearing_handler (`<SmearedQuarkFileStub>`) | quark_smearing_handler, for the perambulator tasks |
-| LapH eigenvalues (this fork) | quark_smearing_handler (`<LaphEigenvaluesFileName>`) | not read by quda_laph |
+| smeared gauge field, HDF5 | gluon_smearing_handler (`<SmearedGaugeFileName>`) | gluon_smearing_handler |
+| LapH eigenvectors and their eigenvalues, one HDF5 file | quark_smearing_handler (`<SmearedQuarkFileStub>`) | quark_smearing_handler, for the perambulator tasks |
+| LapH eigenvalues, HDF5 (this fork) | quark_smearing_handler (`<LaphEigenvaluesFileName>`) | not read by quda_laph |
 | perambulators | perambulator_handler (both classes) | perambulator_handler (check, merge, read) |
 | generalized perambulators (this fork) | perambulator_handler (`GenPerambulatorHandler`) | `GenPerambulatorHandler` in `ReadOnly` mode |
 
@@ -120,8 +120,7 @@ gauge configurations use MPI-IO, each rank reading its part.
 ### Errors
 
 The handlers stop the run with `errorLaph` (which frees the GPU and aborts on all ranks), or throw exceptions that the
-main program reports as `Error on Task N: ...`. Some exceptions of the file layer are `std::string`s that nothing
-catches, which end the program ([io_map](https://github.com/Tag-E/quda_laph/wiki/io_map)). A failed solve does not
+main program reports as `Error on Task N: ...`. A failed solve does not
 stop a perambulator task: its records stay missing, and the next run computes them; a failed solve of the sink leg of
 the generalized perambulators does stop it.
 
@@ -135,6 +134,7 @@ the generalized perambulators does stop it.
 | the momenta of the current | `gen_perambulator_kernels.h`, `.cc` (new), `perambulator_handler`; [5bec64d](https://github.com/Tag-E/quda_laph/commit/5bec64d) | store $`{N_q}`$ Fourier components instead of the open spatial index | host: kernels against brute force on emulated ranks, end-to-end run; cluster: a run with $`{q^2_\mathrm{max} = 6}`$, no cross-check |
 | the GPU contraction | `gen_perambulator_gpu.h`, `.cc` (new), `perambulator_handler`, `source/CMakeLists.txt`; [305cc6c](https://github.com/Tag-E/quda_laph/commit/305cc6c), [f8eecd2](https://github.com/Tag-E/quda_laph/commit/f8eecd2), [139ad0c](https://github.com/Tag-E/quda_laph/commit/139ad0c) | the host contraction took about as long as the rest of the run | host: CUDA and cuBLAS replaced by stand-ins, equal to the host path; cluster: faster, values not yet compared with the host build |
 | the suffix maps after the computation | `perambulator_handler`, tier 6; [bf5e69b](https://github.com/Tag-E/quda_laph/commit/bf5e69b) | the log says which file holds which key | |
+| the perambulators in HDF5: one file per source time, held in memory and written at checkpoints, $`{\tau}`$ without $`{\gamma_4}`$; check and merge on these files | `perambulator_handler.h`, `.cc`, with [perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file) of tier 3; December 2026 | the layout of distillation_workspace's conversion, written directly, in few large parallel writes | host: the files equal, bit for bit, the converter's files of the same computation; restarts, merges, checks; cluster: not yet run |
 | the file of the LapH eigenvalues | `quark_smearing_handler.h`, `.cc`; [54bb727](https://github.com/Tag-E/quda_laph/commit/54bb727) | keep the eigenvalues, only printed before | host: every case of the decision table; cluster: not yet compared with QUDA's printout |
 | index checks of `PerambulatorHandler`; `errorLaph` for the basis check | `perambulator_handler.cc`; 49dae75 | an index past the last eigenvector was accepted | host |
 | Doxygen docstrings and comments, later corrected; the include paths of the tier move | every file | documentation | with the comments removed, the other files are identical to upstream's |

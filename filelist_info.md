@@ -1,12 +1,13 @@
 **[Tier 3: I/O infrastructure](https://github.com/Tag-E/quda_laph/wiki/Tier-3-IO-infrastructure)** · files: [`source/tier3_io/filelist_info.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/filelist_info.h), [`source/tier3_io/filelist_info.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/filelist_info.cc)
 
-> **Origin:** upstream code by Colin Morningstar, carried over from his earlier LapH software. This fork has only
-> added comments to it ([details](#origin)).
+> **Origin:** upstream code by Colin Morningstar, carried over from his earlier LapH software. This fork has added
+> comments to it, and a flag for the HDF5 perambulator files ([details](#origin)).
 
 The class `FileListInfo` describes a numbered list of files, `stub.min` to `stub.max`, and whether the records
-already in them may be overwritten. It is read from the tag `<FileListInfo>` of a task, and the multi-file
-[data handlers](https://github.com/Tag-E/quda_laph/wiki/data_io_handler) take from it the files they read and
-write: the perambulators and the generalized perambulators are written into such lists.
+already in them may be overwritten. It is read from the tag `<FileListInfo>` of a task. The perambulator handlers
+use only its stub and its mode: their HDF5 files are named after the stub, one per source time or pair of times
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files)), and `<MinFileNumber>` and
+`<MaxFileNumber>` are ignored for them, with a notice in the log.
 
 ## Overview
 
@@ -28,10 +29,9 @@ write: the perambulators and the generalized perambulators are written into such
 | `<MaxFileNumber>` | the highest number, at least the lowest | 0 |
 | `<FileMode>` | `overwrite` allows the records already in the files to be overwritten; any other text means *protect* | protect |
 
-The files are `stub.min`, `stub.min+1`, ..., `stub.max`: the stub, a dot and the number. The data handlers read
-those of them that exist, and create the new files they need with the lowest free numbers
-([data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler#file-keys-and-suffixes)). The number of a
-file says nothing about its content: the content is written in its header.
+The numbers named the earlier binary files `stub.min`, ..., `stub.max`
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#earlier-binary-files)); they are still read,
+and ignored.
 
 ### How many files
 
@@ -43,10 +43,7 @@ range holds a single file, `stub.0`.
 
 ### Overwrite mode
 
-The mode is passed on to the data handlers. In protect mode, a record that is already in a file cannot be written
-again; in overwrite mode it can, provided the new data are not larger
-([io_map](https://github.com/Tag-E/quda_laph/wiki/io_map#overwriting-a-record)). The perambulator handlers also
-use it to decide what to compute: in protect mode they skip what is already on file, so that an interrupted run
+The perambulator handlers use the mode to decide what to compute and write: in protect mode they skip what is already on file, so that an interrupted run
 can be started again with the same input; in overwrite mode they compute everything again. Files are never
 erased.
 
@@ -59,8 +56,9 @@ erased.
 | `FileListInfo(const XMLHandler& xml)` | Reads the unique `<FileListInfo>` found anywhere in the tree of `xml`, from its root down (the root included). |
 | `FileListInfo(const XMLHandler& xml, const std::string& outertag)` | Reads the unique `<FileListInfo>` inside the element `<outertag>`, which must be the root of `xml` or one of its children. |
 | `FileListInfo(const std::string& stub, int min_suffix, int max_suffix, bool over_write=false)` | From values. Invalid values stop the program (`invalid FileListInfo construction`). |
-| copy constructor, `operator=` | Copy all four values. |
+| copy constructor, `operator=` | Copy all the values. |
 | `getFileStub()`, `getMinFileNumber()`, `getMaxFileNumber()`, `isModeOverwrite()` | The values. |
+| `isSuffixRangeGiven()` | Whether the XML input had `<MinFileNumber>` or `<MaxFileNumber>` (this fork): the perambulator handler then says that it ignores them. False for a list made from values. |
 | `setOverWrite()`, `setNoOverWrite()` | Change the mode. |
 | `std::string getFileName(int suffix)` | `stub.suffix`. |
 | `int getFirstAvailableSuffix(bool global_mode=true)` | The lowest number from `min` to `max` for which no file `stub.N` exists. If there is none, prints `no suffix numbers are available for writing ... increase maxFilenumber` and throws `std::invalid_argument("error")`. A collective call ([Notes](#notes)). |
@@ -90,13 +88,6 @@ one-argument constructor would find both, the task picks the first one among the
  FileListInfo files(xmlgenfiles);
  ...
  FileListInfo peramb_files(xmlr,"PerambulatorFileListInfo");
-```
-
-The LapH eigenvectors are written into a list that the code builds from values, one file per eigenvector, in
-[`source/tier5_handlers/quark_smearing_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/quark_smearing_handler.cc):
-
-```cpp
-    FileListInfo writeFiles(smearedQuarkFileStub+"_level",0,nEigvecs-1);
 ```
 
 ## Notes
@@ -130,10 +121,11 @@ The LapH eigenvectors are written into a list that the code builds from values, 
   on Chroma and QDP++, kept in the first commit of upstream,
   [9ca649c](https://github.com/cosmon-collaboration/quda_laph/commit/9ca649c), already includes `filelist_info.h`.
   No code of other projects was found in the module.
-- **Changes in this fork: comments only.** The fork added a Doxygen docstring and one-line comments, in commit
+- **Changes in this fork.** The fork added a Doxygen docstring and one-line comments, in commit
   [cc2b2d5](https://github.com/Tag-E/quda_laph/commit/cc2b2d5), and corrected the docstring later (the mode concerns
   records, not files); the move of the sources into tier folders,
-  [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the paths of the `#include` lines.
+  [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the paths of the `#include` lines. With the
+  HDF5 perambulator files (December 2026) it added `isSuffixRangeGiven()` and a paragraph of the banner.
 - **How this was checked.** With the comments removed (`g++ -fpreprocessed -E`) and the include paths written the
   same way, both files are identical to those of upstream's `develop` branch at commit
   [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), on which this fork is based:
