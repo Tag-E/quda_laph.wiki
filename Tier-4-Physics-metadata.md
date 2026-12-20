@@ -63,8 +63,7 @@ Info objects   GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, Lap
 | `<InverterInfo>` | `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS` | anywhere inside `<QuarkPerambulatorInfo>`, once | [inverter_info](https://github.com/Tag-E/quda_laph/wiki/inverter_info#input) |
 | `<LaphNoiseInfo>`, `<LaphDilutionScheme>` | no task | | [laph_noise_info](https://github.com/Tag-E/quda_laph/wiki/laph_noise_info), [dilution_scheme_info](https://github.com/Tag-E/quda_laph/wiki/dilution_scheme_info) |
 
-The perambulator tasks are `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS`, `LAPH_CHECK_PERAMBULATORS` and
-`LAPH_MERGE_PERAMBULATORS`. The difference between "a direct child" and "anywhere" comes from the two ways of
+The perambulator tasks are `LAPH_QUARK_PERAMBULATORS` and `LAPH_GENER_PERAMBULATORS`. The difference between "a direct child" and "anywhere" comes from the two ways of
 searching of [xml_handler](https://github.com/Tag-E/quda_laph/wiki/xml_handler#the-two-subtree-constructors): most
 classes call `xml_tag_assert`, which looks at the element given and its children, while `QuarkActionInfo`,
 `InverterInfo` and `QudaInfo` build a handler from a string literal, which searches the whole tree.
@@ -92,7 +91,10 @@ classes call `xml_tag_assert`, which looks at the element given and its children
 | `InverterInfo` | every value (not used: the solver is not recorded in the files) | nothing |
 
 Reals are equal if they differ by less than $`{10^{-12}}`$. `LaphEigenSolverInfo` and `QudaInfo` have no
-comparison: their values are not stored in the files.
+comparison: their values are not stored in the files. One check does not use `GaugeConfigurationInfo::operator==`: that
+of the LapH eigenvector file compares only the ensemble name, the configuration number and the Markov chain number,
+since the eigenvectors do not depend on the other fields
+([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)).
 
 ### QUDA's parameters
 

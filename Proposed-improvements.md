@@ -15,8 +15,8 @@ works, but has weak points ([quark_smearing_handler](https://github.com/Tag-E/qu
 - after the skip of the eigensolve (the eigenvector file exists) the eigenvectors are not in HostGlobal, so the perambulator task needs its own stub; and the
   smeared field that `SMEAR_GAUGE_FIELD` put into HostGlobal stays in the host memory for the rest of the run, since
   only the eigensolve removes it;
-- the gauge configuration of the eigenvector file is not checked: a file of another configuration is read without
-  a message;
+- the gauge configuration of the eigenvector file was not checked: a file of another configuration was read without
+  a message (B below, done in December 2026);
 - the eigensolve needs the smeared field from `SMEAR_GAUGE_FIELD` (or from a smeared-field file); an input used for
   every job cannot know whether the eigensolve will run, so it keeps `SMEAR_GAUGE_FIELD`, which then smears for
   nothing in the jobs that find the eigenvectors on file.
@@ -50,20 +50,13 @@ Notes for the implementation:
 
 ### B: check the gauge configuration of the eigenvector files
 
-`QuarkSmearingHandler::checkEigenvectorHeader` does not compare the gauge configuration, as upstream's `checkHeader`
-had that comparison commented out ("TO MATCH USQCD CHANGE LATER!!"), so a stub that points to the file of another
-configuration (a template variable not updated, for example) gives wrong perambulators without a message.
-
-The check can be switched on for the files that quda_laph writes: `eigenvectorHeader` writes the whole
-`<GaugeConfigurationInfo>`, and `GaugeConfigurationInfo::operator==` compares the ensemble, the configuration type
-and number, the Markov chain, the anisotropy and the boundary condition in time, not the file name or format
-([Tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata#comparisons)). The smeared-field files and
-the eigenvalue file are already checked this way.
-
-The comment suggests that the check was switched off to read eigenvector files of the USQCD software, whose header
-differs. A compromise: if the header holds exactly one `<GaugeConfigurationInfo>` that can be read, compare it, and
-refuse the file if it differs; if it holds none, or one that cannot be read, print a warning ("gauge configuration
-not verified") and go on. B also gives the validity check of A its meaning.
+Done in December 2026: `QuarkSmearingHandler::checkEigenvectorHeader` compares the identity of the configuration
+(ensemble name, configuration number, Markov chain number) and refuses a file of another configuration, or one
+without a readable `<GaugeConfigurationInfo>`
+([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)). Not
+`GaugeConfigurationInfo::operator==`, as proposed here before: it also compares the boundary condition in time, the
+anisotropy and `<ConfigType>`, on which the eigenvectors do not depend. B also gives the validity check of A its
+meaning.
 
 ### C: SMEAR_QUARK_FIELD smears the gauge field itself
 
@@ -93,7 +86,7 @@ When A to C are done, update:
 - the banners of `task_smear_quark_field.cc` and `task_quark_perambulators.cc` (the stub);
 - the class comment and the comment of `computeLaphEigenvectors` in `quark_smearing_handler.h` and `.cc`;
 - the template [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml):
-  its comments on `<SmearedQuarkFileStub>` (B removes the warning about the configuration) and on
+  its comments on `<SmearedQuarkFileStub>` and on
   `<SmearedGaugeFileName>`, and the first task, which C makes unnecessary;
 - the pages [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler),
   [task_smear_quark_field](https://github.com/Tag-E/quda_laph/wiki/task_smear_quark_field) and
@@ -105,7 +98,7 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
 2. the same input with another source time: no eigensolve, the log says that the eigenvectors are reused, and the
    eigenvectors and the common perambulator records are the same as in job 1;
 3. a job killed while it writes the eigenvectors, then submitted again: A stops with the list of the missing levels;
-4. another `<ConfigNumber>` with the same stub: B refuses the files;
+4. another `<ConfigNumber>` with the same stub: the files are refused (B, done);
 5. C: a job without `SMEAR_GAUGE_FIELD` on a new configuration, and one on a configuration whose eigenvectors exist
    (no smearing must run).
 
@@ -122,9 +115,10 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
   compute the same pair of times into the same file of generalized perambulators
   ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
   A fix would be a lock file that the primary rank creates exclusively. For the HDF5 perambulator files, another fix
-  is to read the file on disk again just before each checkpoint and take the entries that another job has added
-  (`PerambulatorH5File::mergeFrom` without overwrite), so that concurrent writers add up instead of replacing each
-  other. Until then: chain the jobs of a new configuration (with Slurm, `--dependency=afterok:<job id>`), and give
+  is to read the file on disk again just before each checkpoint and take the entries that another job has added, so
+  that concurrent writers add up instead of replacing each other. `PerambulatorH5File::mergeFrom` did that merge in
+  memory; it was removed with the merge task, and commit [73138ba](https://github.com/Tag-E/quda_laph/commit/73138ba)
+  still has it ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). Until then: chain the jobs of a new configuration (with Slurm, `--dependency=afterok:<job id>`), and give
   jobs that run at the same time their own output stubs, or different source times.
 - **Finer checkpoints of the perambulators.** A perambulator file is written after each source spin, so a job that
   stops loses up to $`{N_\mathrm{ev}}`$ solves. A checkpoint after each batch would cost a write of the whole file per
@@ -142,9 +136,11 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
 
 ## Generalized perambulators
 
-- **Check and merge tasks** for the files of generalized perambulators, like `LAPH_CHECK_PERAMBULATORS` and
-  `LAPH_MERGE_PERAMBULATORS` (`PerambulatorH5File::mergeFrom` already merges files of any layout). Until then the
-  files are read with a `GenPerambulatorHandler` in `ReadOnly` mode, or by scripts
+- **Checking and merging the files** of perambulators and generalized perambulators belong to
+  [distillation_workspace](https://github.com/Tag-E/distillation_workspace), not to quda_laph, which has no such task
+  ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). The workspace checks the files;
+  a merge of the files of concurrent jobs (NaN-aware, refusing entries that differ) is still to be written there. In
+  C++, the files are read with a `GenPerambulatorHandler` in `ReadOnly` mode
   ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-hdf5-files)).
 - **The sink leg is solved again in every job.** Jobs that share a sink time each repeat its $`{4N_\mathrm{ev}}`$
   solves; keep the computations of one sink time in one job.
